@@ -1,7 +1,7 @@
-// shader.wgsl - Ray Marching Shader for Nannou Application
+// shader.wgsl - Glass Ball Physics Simulation with Dynamic Background
 
 // ============================================================================
-// UNIFORM STRUCTURES
+// UNIFORM STRUCTURES (Unchanged)
 // ============================================================================
 
 struct GlobalUniforms {
@@ -28,7 +28,7 @@ struct CameraUniforms {
 @group(1) @binding(0) var<uniform> camera: CameraUniforms;
 
 // ============================================================================
-// VERTEX SHADER
+// VERTEX SHADER (Unchanged)
 // ============================================================================
 
 struct VertexOutput {
@@ -43,111 +43,52 @@ fn vs_main(@location(0) position: vec2<f32>) -> VertexOutput {
 }
 
 // ============================================================================
-// DISTANCE FUNCTIONS
+// PHYSICS CONSTANTS & SCENE DEFINITION
 // ============================================================================
 
-fn sdf_box(p: vec3<f32>, size: vec3<f32>) -> f32 {
-    let d = abs(p) - size;
-    return length(max(d, vec3<f32>(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
-}
+const IOR_AIR: f32 = 1.0;
+const IOR_GLASS: f32 = 1.5;
+const SPHERE_RADIUS: f32 = 1.5;
 
 fn sdf_sphere(p: vec3<f32>, radius: f32) -> f32 {
     return length(p) - radius;
 }
 
-fn sdf_torus(p: vec3<f32>, t: vec2<f32>) -> f32 {
-    let q = vec2<f32>(length(p.xz) - t.x, p.y);
-    return length(q) - t.y;
-}
-
-// Smooth minimum for blending shapes
-fn smooth_min(a: f32, b: f32, k: f32) -> f32 {
-    let h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - h * h * k * 0.25;
-}
-
-// ============================================================================
-// SCENE DEFINITION
-// ============================================================================
-
 fn scene_sdf(p: vec3<f32>) -> f32 {
-    // Animated rotation
-    let rotation_angle = global.time * 0.5;
-    let cos_a = cos(rotation_angle);
-    let sin_a = sin(rotation_angle);
-    
-    // Rotate around Y axis
-    let rotated_p = vec3<f32>(
-        p.x * cos_a + p.z * sin_a,
-        p.y,
-        -p.x * sin_a + p.z * cos_a
-    );
-    
-    // Main cube
-    let cube = sdf_box(rotated_p, vec3<f32>(1.2, 1.2, 1.2));
-    
-    let sphere = sdf_sphere(p + vec3<f32>(0.0, 0.0, sin(global.time) * 2.0), 0.8);
-    return smooth_min(cube, sphere, 0.3);
+    return sdf_sphere(p, SPHERE_RADIUS);
 }
 
 // ============================================================================
-// RAY MARCHING
+// RAY MARCHING & NORMALS
 // ============================================================================
 
 struct RayMarchResult {
     hit: bool,
     depth: f32,
-    steps: i32,
 }
 
-fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>) -> RayMarchResult {
+fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>, max_dist: f32) -> RayMarchResult {
     var depth = 0.0;
     let max_steps = 128;
-    let max_distance = 50.0;
     let surface_threshold = 0.001;
-    
+
     for (var i = 0; i < max_steps; i = i + 1) {
         let current_pos = ray_origin + depth * ray_direction;
         let dist_to_scene = scene_sdf(current_pos);
-        
-        if dist_to_scene < surface_threshold {
-            return RayMarchResult(true, depth, i);
+
+        if (dist_to_scene < surface_threshold) {
+            return RayMarchResult(true, depth);
         }
-        
+
         depth = depth + dist_to_scene;
-        
-        if depth >= max_distance {
+
+        if (depth >= max_dist) {
             break;
         }
     }
-    
-    return RayMarchResult(false, -1.0, max_steps);
+
+    return RayMarchResult(false, -1.0);
 }
-
-// ============================================================================
-// CAMERA SYSTEM
-// ============================================================================
-
-fn get_camera_ray(uv: vec2<f32>) -> vec3<f32> {
-    let fov_rad = radians(camera.fov);
-    let focal_length = 1.0 / tan(fov_rad * 0.5);
-    return normalize(vec3<f32>(uv.x, uv.y, focal_length));
-}
-
-fn get_camera_matrix() -> mat3x3<f32> {
-    let up = vec3<f32>(0.0, 1.0, 0.0);
-    
-    // Camera looks toward the center (look_at) from its position
-    let forward = normalize(camera.look_at - camera.position);
-    let right = normalize(cross(forward, up));
-    let camera_up = cross(right, forward);
-    
-    return mat3x3<f32>(right, camera_up, forward);
-}
-
-// ============================================================================
-// LIGHTING & SHADING
-// ============================================================================
 
 fn calculate_normal(p: vec3<f32>) -> vec3<f32> {
     let epsilon = 0.001;
@@ -159,40 +100,75 @@ fn calculate_normal(p: vec3<f32>) -> vec3<f32> {
     return normalize(grad);
 }
 
-fn apply_lighting(p: vec3<f32>, normal: vec3<f32>, view_dir: vec3<f32>) -> vec3<f32> {
-    // Rainbow base color
-    let time_offset = global.time * 0.5;
-    let color_freq = 2.0;
-    let r = sin(p.x * color_freq + time_offset) * 0.5 + 0.5;
-    let g = sin(p.y * color_freq + time_offset + 2.094) * 0.5 + 0.5;
-    let b = sin(p.z * color_freq + time_offset + 4.188) * 0.5 + 0.5;
-    let base_color = vec3<f32>(r, g, b);
-    
-    // Lighting
-    let light_dir = normalize(vec3<f32>(1.0, 1.0, 1.0));
-    let ambient = 0.3;
-    let diffuse = max(dot(normal, light_dir), 0.0);
-    
-    // Specular
-    let reflect_dir = reflect(-light_dir, normal);
-    let spec = pow(max(dot(view_dir, reflect_dir), 0.0), 32.0) * 0.5;
-    
-    let light_intensity = ambient + diffuse + spec;
-    
-    return base_color * light_intensity;
+// ============================================================================
+// CAMERA SYSTEM (Unchanged)
+// ============================================================================
+
+fn get_camera_ray(uv: vec2<f32>) -> vec3<f32> {
+    let fov_rad = radians(camera.fov);
+    let focal_length = 1.0 / tan(fov_rad * 0.5);
+    return normalize(vec3<f32>(uv.x, uv.y, focal_length));
+}
+
+fn get_camera_matrix() -> mat3x3<f32> {
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let forward = normalize(camera.look_at - camera.position);
+    let right = normalize(cross(forward, up));
+    let camera_up = cross(right, forward);
+    return mat3x3<f32>(right, camera_up, forward);
 }
 
 // ============================================================================
-// BACKGROUND
+// SHADING & BACKGROUND
 // ============================================================================
 
-fn get_background_color(uv: vec2<f32>) -> vec3<f32> {
-    let gradient = uv.y * 0.5 + 0.5;
-    return mix(
-        vec3<f32>(0.1, 0.1, 0.2),  // Dark blue bottom
-        vec3<f32>(0.3, 0.4, 0.6),  // Lighter blue top
-        gradient
-    );
+// Helper to convert HSV (Hue, Saturation, Value) to RGB color.
+// H, S, and V are all in the range [0, 1].
+fn hsv2rgb(c: vec3<f32>) -> vec3<f32> {
+    let rgb = clamp(abs(fract(c.x + vec3<f32>(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    return c.z * mix(vec3<f32>(1.0), rgb, c.y);
+}
+
+// Schlick's approximation for the Fresnel effect
+fn fresnel(cos_theta: f32, ior: f32) -> f32 {
+    var r0 = (1.0 - ior) / (1.0 + ior);
+    r0 = r0 * r0;
+    return r0 + (1.0 - r0) * pow(1.0 - cos_theta, 5.0);
+}
+
+// New background with animated rainbow shapes
+fn get_background_color(ray_dir: vec3<f32>) -> vec3<f32> {
+    let rd = normalize(ray_dir);
+    
+    // Start with a dark blue space color
+    var color = vec3<f32>(0.01, 0.02, 0.08);
+
+    // Define directions for three glowing shapes in the background
+    let shape1_dir = normalize(vec3<f32>(-0.8, 0.4, 0.5));
+    let shape2_dir = normalize(vec3<f32>(0.7, 0.0, 0.5));
+    let shape3_dir = normalize(vec3<f32>(0.1, -0.6, 0.8));
+
+    // Calculate the influence of each shape based on the ray direction
+    let d1 = distance(rd, shape1_dir);
+    let d2 = distance(rd, shape2_dir);
+    let d3 = distance(rd, shape3_dir);
+
+    // Shape 1: Additive color with animated hue
+    let intensity1 = pow(1.0 - smoothstep(0.0, 1.5, d1), 10.0);
+    let hue1 = fract(rd.y + global.time * 0.1);
+    color += hsv2rgb(vec3<f32>(hue1, 0.8, intensity1));
+
+    // Shape 2
+    let intensity2 = pow(1.0 - smoothstep(0.0, 1.5, d2), 15.0);
+    let hue2 = fract(rd.x + global.time * 0.08);
+    color += hsv2rgb(vec3<f32>(hue2, 0.7, intensity2));
+
+    // Shape 3
+    let intensity3 = pow(1.0 - smoothstep(0.0, 1.5, d3), 20.0);
+    let hue3 = fract(rd.z - global.time * 0.12);
+    color += hsv2rgb(vec3<f32>(hue3, 0.9, intensity3));
+
+    return color;
 }
 
 // ============================================================================
@@ -201,38 +177,58 @@ fn get_background_color(uv: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
-    // Convert to normalized device coordinates [-1, 1] with correct aspect ratio
+    // Setup camera ray
     let aspect = global.resolution.x / global.resolution.y;
     let uv = vec2<f32>(
         (frag_coord.x / global.resolution.x * 2.0 - 1.0) * aspect,
-        -(frag_coord.y / global.resolution.y * 2.0 - 1.0)  // Flip Y for correct orientation
+        -(frag_coord.y / global.resolution.y * 2.0 - 1.0)
     );
-    
-    // Setup camera
     let camera_matrix = get_camera_matrix();
     let local_ray_dir = get_camera_ray(uv);
-    let world_ray_dir = normalize(camera_matrix * local_ray_dir);
-    
-    // Ray march the scene
-    let result = ray_march(camera.position, world_ray_dir);
-    
-    if result.hit {
-        // Calculate hit point and normal
-        let hit_pos = camera.position + result.depth * world_ray_dir;
-        let normal = calculate_normal(hit_pos);
-        
-        // Apply lighting
-        let view_dir = -world_ray_dir;
-        let color = apply_lighting(hit_pos, normal, view_dir);
-        
-        // Add fog for depth
-        let fog_distance = 20.0;
-        let fog_factor = exp(-result.depth / fog_distance);
-        let final_color = mix(get_background_color(uv), color, fog_factor);
-        
-        return vec4<f32>(final_color, 1.0);
-    } else {
-        // Background
-        return vec4<f32>(get_background_color(uv), 1.0);
+    let ray_dir = normalize(camera_matrix * local_ray_dir);
+    let ray_origin = camera.position;
+
+    // 1. Ray march to the front face of the sphere
+    let front_hit = ray_march(ray_origin, ray_dir, 50.0);
+
+    if (!front_hit.hit) {
+        return vec4<f32>(get_background_color(ray_dir), 1.0);
     }
+
+    // 2. Calculate properties at the front surface
+    let hit_pos_front = ray_origin + ray_dir * front_hit.depth;
+    let normal_front = calculate_normal(hit_pos_front);
+    let cos_theta_in = -dot(ray_dir, normal_front);
+
+    // 3. Calculate reflection and refraction at the front surface
+    let reflect_dir_front = reflect(ray_dir, normal_front);
+    let refract_dir_in = refract(ray_dir, normal_front, IOR_AIR / IOR_GLASS);
+
+    // 4. Trace the refracted ray inside the sphere to find the exit point
+    let inside_ray_origin = hit_pos_front + refract_dir_in * 0.01;
+    var inside_dist = 0.0;
+    for (var i = 0; i < 16; i = i + 1) {
+        inside_dist = inside_dist - scene_sdf(inside_ray_origin + refract_dir_in * inside_dist);
+    }
+    let hit_pos_back = inside_ray_origin + refract_dir_in * inside_dist;
+    let normal_back = -calculate_normal(hit_pos_back);
+
+    // 5. Calculate final exit ray direction
+    let refract_dir_out = refract(refract_dir_in, normal_back, IOR_GLASS / IOR_AIR);
+    
+    var final_color: vec3<f32>;
+    if (length(refract_dir_out) < 0.1) { // Handle Total Internal Reflection
+        let internal_reflect_dir = reflect(refract_dir_in, normal_back);
+        final_color = get_background_color(internal_reflect_dir);
+    } else {
+        final_color = get_background_color(refract_dir_out);
+    }
+
+    // 6. Calculate Fresnel term to blend reflection and refraction
+    let fresnel_mix = fresnel(cos_theta_in, IOR_GLASS);
+    let reflection_color = get_background_color(reflect_dir_front);
+    
+    final_color = mix(final_color, reflection_color, fresnel_mix);
+
+    return vec4<f32>(final_color, 1.0);
 }
