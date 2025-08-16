@@ -140,6 +140,7 @@ fn get_camera_ray(uv: vec2<f32>) -> vec3<f32> {
 fn get_camera_matrix() -> mat3x3<f32> {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     
+    // Camera looks toward the center (look_at) from its position
     let forward = normalize(camera.look_at - camera.position);
     let right = normalize(cross(forward, up));
     let camera_up = cross(right, forward);
@@ -203,15 +204,17 @@ fn get_background_color(uv: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
-    // Convert to normalized device coordinates with aspect ratio correction
+    // Convert to normalized device coordinates [-1, 1] with correct aspect ratio
     let aspect = global.resolution.x / global.resolution.y;
-    let uv = (frag_coord.xy / global.resolution.xy) * 2.0 - 1.0;
-    let corrected_uv = vec2<f32>(uv.x * aspect, -uv.y);
+    let uv = vec2<f32>(
+        (frag_coord.x / global.resolution.x * 2.0 - 1.0) * aspect,
+        -(frag_coord.y / global.resolution.y * 2.0 - 1.0)  // Flip Y for correct orientation
+    );
     
     // Setup camera
     let camera_matrix = get_camera_matrix();
-    let local_ray_dir = get_camera_ray(corrected_uv);
-    let world_ray_dir = camera_matrix * local_ray_dir;
+    let local_ray_dir = get_camera_ray(uv);
+    let world_ray_dir = normalize(camera_matrix * local_ray_dir);
     
     // Ray march the scene
     let result = ray_march(camera.position, world_ray_dir);
@@ -228,11 +231,11 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         // Add fog for depth
         let fog_distance = 20.0;
         let fog_factor = exp(-result.depth / fog_distance);
-        let final_color = mix(get_background_color(corrected_uv), color, fog_factor);
+        let final_color = mix(get_background_color(uv), color, fog_factor);
         
         return vec4<f32>(final_color, 1.0);
     } else {
         // Background
-        return vec4<f32>(get_background_color(corrected_uv), 1.0);
+        return vec4<f32>(get_background_color(uv), 1.0);
     }
 }

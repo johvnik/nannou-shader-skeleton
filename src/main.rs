@@ -85,6 +85,9 @@ mod camera {
         // Animation
         pub rotation_speed: f32,
         pub auto_rotate: bool,
+        // Mouse interaction
+        pub is_dragging: bool,
+        pub last_mouse_pos: Vec2,
         // Constraints
         pub min_distance: f32,
         pub max_distance: f32,
@@ -103,6 +106,8 @@ mod camera {
                 far_plane: 100.0,
                 rotation_speed: 1.0,
                 auto_rotate: true,
+                is_dragging: false,
+                last_mouse_pos: Vec2::ZERO,
                 min_distance: 3.0,
                 max_distance: 25.0,
                 max_elevation: PI * 0.4,
@@ -126,12 +131,36 @@ mod camera {
             }
         }
 
-        pub fn handle_mouse(&mut self, mouse_pos: Vec2, screen_size: Vec2) {
-            if mouse_pos.x > 50.0 && mouse_pos.x < screen_size.x - 50.0 {
-                self.azimuth = (mouse_pos.x / screen_size.x) * TAU;
-                let y_norm = 1.0 - (mouse_pos.y / screen_size.y);
-                self.elevation = (y_norm - 0.5) * self.max_elevation * 2.0;
-                self.auto_rotate = false;
+        pub fn handle_mouse_pressed(&mut self, pos: Vec2) {
+            self.is_dragging = true;
+            self.last_mouse_pos = pos;
+            self.auto_rotate = false;
+        }
+
+        pub fn handle_mouse_released(&mut self) {
+            self.is_dragging = false;
+        }
+
+        pub fn handle_mouse_moved(&mut self, pos: Vec2) {
+            if self.is_dragging {
+                let delta = pos - self.last_mouse_pos;
+
+                // Adjust sensitivity
+                let sensitivity = 0.01;
+
+                // Update camera angles based on mouse delta
+                self.azimuth -= delta.x * sensitivity;
+                self.elevation += delta.y * sensitivity;
+
+                // Clamp elevation
+                self.elevation = self
+                    .elevation
+                    .clamp(-self.max_elevation, self.max_elevation);
+
+                // Normalize azimuth
+                self.azimuth = self.azimuth.rem_euclid(TAU);
+
+                self.last_mouse_pos = pos;
             }
         }
 
@@ -182,6 +211,7 @@ mod camera {
             self.elevation = PI * 0.1;
             self.distance = 8.0;
             self.auto_rotate = true;
+            self.is_dragging = false;
         }
     }
 
@@ -550,11 +580,21 @@ fn event(app: &App, model: &mut Model, event: Event) {
             ..
         } => match event {
             WindowEvent::MouseMoved(pos) => {
+                // Convert mouse position to centered coordinates
                 let window = app.main_window();
                 let (w, h) = window.inner_size_pixels();
-                model.mouse_position = Vec2::new(pos.x, pos.y);
-                let screen_size = Vec2::new(w as f32, h as f32);
-                model.camera.handle_mouse(model.mouse_position, screen_size);
+                let centered_pos = Vec2::new(
+                    pos.x - w as f32 / 2.0,
+                    h as f32 / 2.0 - pos.y, // Flip Y to match screen coordinates
+                );
+                model.mouse_position = centered_pos;
+                model.camera.handle_mouse_moved(centered_pos);
+            }
+            WindowEvent::MousePressed(_button) => {
+                model.camera.handle_mouse_pressed(model.mouse_position);
+            }
+            WindowEvent::MouseReleased(_button) => {
+                model.camera.handle_mouse_released();
             }
             WindowEvent::Resized(size) => {
                 model
