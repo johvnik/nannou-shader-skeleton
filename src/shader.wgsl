@@ -98,7 +98,7 @@ fn scene_sdf(p: vec3<f32>) -> f32 {
     // Main cube
     let cube = sdf_box(rotated_p, vec3<f32>(1.2, 1.2, 1.2));
     
-    let sphere = sdf_sphere(p + vec3<f32>(sin(global.time) * 2.0, 0.0, 0.0), 0.8);
+    let sphere = sdf_sphere(p + vec3<f32>(0.0, 0.0, sin(global.time) * 2.0), 0.8);
     return smooth_min(cube, sphere, 0.3);
    
 }
