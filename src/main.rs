@@ -110,7 +110,7 @@ mod camera {
                 last_mouse_pos: Vec2::ZERO,
                 min_distance: 3.0,
                 max_distance: 25.0,
-                max_elevation: PI * 0.4,
+                max_elevation: PI * 0.49,
             }
         }
 
@@ -149,7 +149,7 @@ mod camera {
                 let sensitivity = 0.01;
 
                 // Update camera angles based on mouse delta
-                self.azimuth -= delta.x * sensitivity;
+                self.azimuth += delta.x * sensitivity;
                 self.elevation += delta.y * sensitivity;
 
                 // Clamp elevation
