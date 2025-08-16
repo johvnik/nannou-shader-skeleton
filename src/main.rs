@@ -105,7 +105,7 @@ mod camera {
                 near_plane: 0.1,
                 far_plane: 100.0,
                 rotation_speed: 1.0,
-                auto_rotate: true,
+                auto_rotate: false,
                 is_dragging: false,
                 last_mouse_pos: Vec2::ZERO,
                 min_distance: 3.0,
@@ -210,7 +210,7 @@ mod camera {
             self.azimuth = 0.0;
             self.elevation = PI * 0.1;
             self.distance = 8.0;
-            self.auto_rotate = true;
+            self.auto_rotate = false;
             self.is_dragging = false;
         }
     }
