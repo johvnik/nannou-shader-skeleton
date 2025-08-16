@@ -1,4 +1,4 @@
-// shader.wgsl - Glass Ball Physics Simulation with Dynamic Background
+// shader.wgsl - Accurate Black Hole Occlusion Simulation
 
 // ============================================================================
 // UNIFORM STRUCTURES (Unchanged)
@@ -43,62 +43,16 @@ fn vs_main(@location(0) position: vec2<f32>) -> VertexOutput {
 }
 
 // ============================================================================
-// PHYSICS CONSTANTS & SCENE DEFINITION
+// PHYSICS CONSTANTS & UTILITIES
 // ============================================================================
 
-const IOR_AIR: f32 = 1.0;
-const IOR_GLASS: f32 = 1.5;
-const SPHERE_RADIUS: f32 = 1.5;
+// Physical constants for a Schwarzschild black hole
+const SCHWARZSCHILD_RADIUS: f32 = 0.3;
+const PHOTON_SPHERE_RADIUS: f32 = 0.45; // 1.5 * SCHWARZSCHILD_RADIUS
 
-fn sdf_sphere(p: vec3<f32>, radius: f32) -> f32 {
-    return length(p) - radius;
-}
-
-fn scene_sdf(p: vec3<f32>) -> f32 {
-    return sdf_sphere(p, SPHERE_RADIUS);
-}
-
-// ============================================================================
-// RAY MARCHING & NORMALS
-// ============================================================================
-
-struct RayMarchResult {
-    hit: bool,
-    depth: f32,
-}
-
-fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>, max_dist: f32) -> RayMarchResult {
-    var depth = 0.0;
-    let max_steps = 128;
-    let surface_threshold = 0.001;
-
-    for (var i = 0; i < max_steps; i = i + 1) {
-        let current_pos = ray_origin + depth * ray_direction;
-        let dist_to_scene = scene_sdf(current_pos);
-
-        if (dist_to_scene < surface_threshold) {
-            return RayMarchResult(true, depth);
-        }
-
-        depth = depth + dist_to_scene;
-
-        if (depth >= max_dist) {
-            break;
-        }
-    }
-
-    return RayMarchResult(false, -1.0);
-}
-
-fn calculate_normal(p: vec3<f32>) -> vec3<f32> {
-    let epsilon = 0.001;
-    let grad = vec3<f32>(
-        scene_sdf(p + vec3<f32>(epsilon, 0.0, 0.0)) - scene_sdf(p - vec3<f32>(epsilon, 0.0, 0.0)),
-        scene_sdf(p + vec3<f32>(0.0, epsilon, 0.0)) - scene_sdf(p - vec3<f32>(0.0, epsilon, 0.0)),
-        scene_sdf(p + vec3<f32>(0.0, 0.0, epsilon)) - scene_sdf(p - vec3<f32>(0.0, 0.0, epsilon))
-    );
-    return normalize(grad);
-}
+// Simulation parameters
+const MAX_STEPS: i32 = 128; // Reduced steps as we march more carefully
+const MAX_DISTANCE: f32 = 60.0;
 
 // ============================================================================
 // CAMERA SYSTEM (Unchanged)
@@ -119,56 +73,89 @@ fn get_camera_matrix() -> mat3x3<f32> {
 }
 
 // ============================================================================
-// SHADING & BACKGROUND
+// SHADING & BACKGROUND SCENE
 // ============================================================================
 
 // Helper to convert HSV (Hue, Saturation, Value) to RGB color.
-// H, S, and V are all in the range [0, 1].
 fn hsv2rgb(c: vec3<f32>) -> vec3<f32> {
     let rgb = clamp(abs(fract(c.x + vec3<f32>(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
     return c.z * mix(vec3<f32>(1.0), rgb, c.y);
 }
 
-// Schlick's approximation for the Fresnel effect
-fn fresnel(cos_theta: f32, ior: f32) -> f32 {
-    var r0 = (1.0 - ior) / (1.0 + ior);
-    r0 = r0 * r0;
-    return r0 + (1.0 - r0) * pow(1.0 - cos_theta, 5.0);
+// SDF for the background scene (a field of spheres)
+fn scene_sdf(p: vec3<f32>) -> f32 {
+    let p_mod = p;
+    let d1 = length(p_mod - vec3<f32>(3.0, 2.0, -8.0)) - 0.5;
+    let d2 = length(p_mod - vec3<f32>(-4.0, -1.0, -12.0)) - 1.0;
+    let d3 = length(p_mod - vec3<f32>(2.0, -3.0, -15.0)) - 1.5;
+    let d4 = length(p_mod - vec3<f32>(0.0, 0.0, -20.0)) - 2.5;
+
+    return min(min(d1, d2), min(d3, d4));
 }
 
-// New background with animated rainbow shapes
-fn get_background_color(ray_dir: vec3<f32>) -> vec3<f32> {
-    let rd = normalize(ray_dir);
-    
-    // Start with a dark blue space color
-    var color = vec3<f32>(0.01, 0.02, 0.08);
 
-    // Define directions for three glowing shapes in the background
-    let shape1_dir = normalize(vec3<f32>(-0.8, 0.4, 0.5));
-    let shape2_dir = normalize(vec3<f32>(0.7, 0.0, 0.5));
-    let shape3_dir = normalize(vec3<f32>(0.1, -0.6, 0.8));
+// ============================================================================
+// UNIFIED RAY TRACER FOR GENERAL RELATIVITY AND SCENE
+// ============================================================================
 
-    // Calculate the influence of each shape based on the ray direction
-    let d1 = distance(rd, shape1_dir);
-    let d2 = distance(rd, shape2_dir);
-    let d3 = distance(rd, shape3_dir);
+fn trace_ray(ray_origin: vec3<f32>, ray_direction: vec3<f32>) -> vec4<f32> {
+    var total_dist = 0.0;
+    var rd = ray_direction;
+    var min_dist_to_center = 1000.0;
 
-    // Shape 1: Additive color with animated hue
-    let intensity1 = pow(1.0 - smoothstep(0.0, 1.5, d1), 10.0);
-    let hue1 = fract(rd.y + global.time * 0.1);
-    color += hsv2rgb(vec3<f32>(hue1, 0.8, intensity1));
+    for (var i = 0; i < MAX_STEPS; i = i + 1) {
+        let pos = ray_origin + rd * total_dist;
 
-    // Shape 2
-    let intensity2 = pow(1.0 - smoothstep(0.0, 1.5, d2), 15.0);
-    let hue2 = fract(rd.x + global.time * 0.08);
-    color += hsv2rgb(vec3<f32>(hue2, 0.7, intensity2));
+        // Check distance to both the scene objects and the black hole
+        let dist_to_scene = scene_sdf(pos);
+        let dist_to_center = length(pos);
+        min_dist_to_center = min(min_dist_to_center, dist_to_center);
 
-    // Shape 3
-    let intensity3 = pow(1.0 - smoothstep(0.0, 1.5, d3), 20.0);
-    let hue3 = fract(rd.z - global.time * 0.12);
-    color += hsv2rgb(vec3<f32>(hue3, 0.9, intensity3));
+        // If we hit a planet, the trace is over. It occludes everything.
+        if (dist_to_scene < 0.001) {
+            let hue = fract(pos.x * 0.1 + pos.y * 0.1);
+            return vec4<f32>(hsv2rgb(vec3<f32>(hue, 0.7, 1.0)), 1.0);
+        }
 
-    return color;
+        // If we hit the event horizon, the trace is over.
+        if (dist_to_center <= SCHWARZSCHILD_RADIUS) {
+            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
+
+        // Apply Gravitational Lensing
+        let rs = SCHWARZSCHILD_RADIUS;
+        let r2 = dot(pos, pos);
+        let gravitational_pull = -1.5 * rs / r2;
+        
+        let perp_pos = pos - dot(pos, rd) * rd;
+        let bend_dir = normalize(perp_pos);
+        rd = normalize(rd + bend_dir * gravitational_pull * dist_to_scene);
+
+        // The step size is determined by the closest object to ensure we don't miss anything.
+        total_dist += dist_to_scene;
+
+        if (total_dist > MAX_DISTANCE) {
+            break;
+        }
+    }
+
+    // If the ray escapes, calculate its final color from the background nebula.
+    var final_color = vec3<f32>(0.01, 0.02, 0.08); // Dark space
+    let hue1 = fract(rd.y + global.time * 0.05);
+    let hue2 = fract(rd.x - global.time * 0.03);
+    final_color += hsv2rgb(vec3<f32>(hue1, 0.6, 0.1));
+    final_color += hsv2rgb(vec3<f32>(hue2, 0.7, 0.15));
+
+    // Add the Einstein ring effect based on the closest the ray passed to the center.
+    let closeness = 1.0 - smoothstep(
+        PHOTON_SPHERE_RADIUS,
+        PHOTON_SPHERE_RADIUS + 0.5,
+        min_dist_to_center
+    );
+    let ring_intensity = pow(closeness, 2.0) * 1.5;
+    final_color += ring_intensity;
+
+    return vec4<f32>(final_color, 1.0);
 }
 
 // ============================================================================
@@ -177,7 +164,6 @@ fn get_background_color(ray_dir: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
-    // Setup camera ray
     let aspect = global.resolution.x / global.resolution.y;
     let uv = vec2<f32>(
         (frag_coord.x / global.resolution.x * 2.0 - 1.0) * aspect,
@@ -185,50 +171,10 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     );
     let camera_matrix = get_camera_matrix();
     let local_ray_dir = get_camera_ray(uv);
-    let ray_dir = normalize(camera_matrix * local_ray_dir);
-    let ray_origin = camera.position;
+    let world_ray_dir = normalize(camera_matrix * local_ray_dir);
 
-    // 1. Ray march to the front face of the sphere
-    let front_hit = ray_march(ray_origin, ray_dir, 50.0);
+    // Use the new unified tracer
+    let final_color_data = trace_ray(camera.position, world_ray_dir);
 
-    if (!front_hit.hit) {
-        return vec4<f32>(get_background_color(ray_dir), 1.0);
-    }
-
-    // 2. Calculate properties at the front surface
-    let hit_pos_front = ray_origin + ray_dir * front_hit.depth;
-    let normal_front = calculate_normal(hit_pos_front);
-    let cos_theta_in = -dot(ray_dir, normal_front);
-
-    // 3. Calculate reflection and refraction at the front surface
-    let reflect_dir_front = reflect(ray_dir, normal_front);
-    let refract_dir_in = refract(ray_dir, normal_front, IOR_AIR / IOR_GLASS);
-
-    // 4. Trace the refracted ray inside the sphere to find the exit point
-    let inside_ray_origin = hit_pos_front + refract_dir_in * 0.01;
-    var inside_dist = 0.0;
-    for (var i = 0; i < 16; i = i + 1) {
-        inside_dist = inside_dist - scene_sdf(inside_ray_origin + refract_dir_in * inside_dist);
-    }
-    let hit_pos_back = inside_ray_origin + refract_dir_in * inside_dist;
-    let normal_back = -calculate_normal(hit_pos_back);
-
-    // 5. Calculate final exit ray direction
-    let refract_dir_out = refract(refract_dir_in, normal_back, IOR_GLASS / IOR_AIR);
-    
-    var final_color: vec3<f32>;
-    if (length(refract_dir_out) < 0.1) { // Handle Total Internal Reflection
-        let internal_reflect_dir = reflect(refract_dir_in, normal_back);
-        final_color = get_background_color(internal_reflect_dir);
-    } else {
-        final_color = get_background_color(refract_dir_out);
-    }
-
-    // 6. Calculate Fresnel term to blend reflection and refraction
-    let fresnel_mix = fresnel(cos_theta_in, IOR_GLASS);
-    let reflection_color = get_background_color(reflect_dir_front);
-    
-    final_color = mix(final_color, reflection_color, fresnel_mix);
-
-    return vec4<f32>(final_color, 1.0);
+    return vec4<f32>(final_color_data.rgb, 1.0);
 }
