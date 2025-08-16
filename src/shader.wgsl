@@ -38,9 +38,21 @@ struct VertexOutput {
 @vertex
 fn vs_main(@location(0) position: vec2<f32>) -> VertexOutput {
     var output: VertexOutput;
-    output.position = vec4<f32>(position, 0.0, 1.0);
+    let y = position.y * 1.0;
+    output.position = vec4<f32>(position.x, y, 0.8, 1.0);
     return output;
 }
+
+// @vertex
+// fn vs_main(
+//     @builtin(vertex_index) in_vertex_index: u32,
+// ) -> VertexOutput {
+//     var out: VertexOutput;
+//     let x = f32(1 - i32(in_vertex_index)) * 0.5;
+//     let y = f32(i32(in_vertex_index & 1u) * 2 - 1) * 0.5;
+//     out.position = vec4<f32>(x, y, 0.0, 1.0);
+//     return out;
+// }
 
 // ============================================================================
 // DISTANCE FUNCTIONS
@@ -86,11 +98,9 @@ fn scene_sdf(p: vec3<f32>) -> f32 {
     // Main cube
     let cube = sdf_box(rotated_p, vec3<f32>(1.2, 1.2, 1.2));
     
-    // Optional: Add more complexity
-    // let sphere = sdf_sphere(p + vec3<f32>(0.0, sin(global.time) * 0.5, 0.0), 0.8);
-    // return smooth_min(cube, sphere, 0.3);
-    
-    return cube;
+    let sphere = sdf_sphere(p + vec3<f32>(sin(global.time) * 2.0, 0.0, 0.0), 0.8);
+    return smooth_min(cube, sphere, 0.3);
+   
 }
 
 // ============================================================================

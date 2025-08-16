@@ -596,10 +596,11 @@ fn event(app: &App, model: &mut Model, event: Event) {
             WindowEvent::MouseReleased(_button) => {
                 model.camera.handle_mouse_released();
             }
-            WindowEvent::Resized(size) => {
+            WindowEvent::Resized(_size) => {
+                let (w, h) = app.main_window().inner_size_pixels();
                 model
                     .global_uniforms
-                    .update_resolution(Vec2::new(size[0], size[1]));
+                    .update_resolution(vec2(w as f32, h as f32));
             }
             WindowEvent::KeyPressed(key) => {
                 model.camera.handle_key(key);
