@@ -223,51 +223,66 @@ fn get_material(material_id: i32) -> Material {
 // LIGHTING SYSTEM
 // ============================================================================
 
-fn get_lights() -> array<Light, 6> {
+// Helper to convert HSV (Hue, Saturation, Value) to RGB color.
+fn hsv2rgb(c: vec3<f32>) -> vec3<f32> {
+    let rgb = clamp(abs(fract(c.x + vec3<f32>(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    return c.z * mix(vec3<f32>(1.0), rgb, c.y);
+}
+
+fn get_lights() -> array<Light, 7> {
     let t = global.time;
     
-    var lights: array<Light, 6>;
+    var lights: array<Light, 7>;
     
     // Primary warm light - much slower movement
     lights[0] = Light(
         vec3<f32>(6.0 * cos(t * 0.08), 4.0, 6.0 * sin(t * 0.08)),
         vec3<f32>(1.0, 0.9, 0.7),
-        15.0
+        12.0
     );
     
     // Cool blue light - gentle movement
     lights[1] = Light(
         vec3<f32>(-4.0, 5.0 * sin(t * 0.05), -4.0),
         vec3<f32>(0.6, 0.8, 1.0),
-        12.0
-    );
-    
-    // Vibrant magenta light - slow pulsing
-    lights[2] = Light(
-        vec3<f32>(2.0, -3.0, 5.0),
-        vec3<f32>(1.0, 0.4, 0.9) * (1.2 + 0.4 * sin(t * 0.3)),
         10.0
     );
     
-    // Bright green accent light
-    lights[3] = Light(
-        vec3<f32>(-5.0, 2.0, 2.0),
-        vec3<f32>(0.3, 1.0, 0.5),
-        8.0
-    );
-    
-    // Warm orange light - very slow orbit
-    lights[4] = Light(
-        vec3<f32>(4.0 * cos(t * 0.03), 3.0, 4.0 * sin(t * 0.03)),
-        vec3<f32>(1.0, 0.6, 0.2),
+    // Rainbow caterpillar light - spatial rainbow based on position
+    let caterpillar_pos = vec3<f32>(2.0, -3.0, 5.0);
+    let spatial_hue = fract((caterpillar_pos.x + caterpillar_pos.y + caterpillar_pos.z) * 0.3 + t * 0.02);
+    lights[2] = Light(
+        caterpillar_pos,
+        hsv2rgb(vec3<f32>(spatial_hue, 0.9, 1.0)),
         11.0
     );
     
-    // Distant bright fill light
+    // Rainbow light 2 - offset rainbow cycle (time-based)
+    lights[3] = Light(
+        vec3<f32>(-5.0, 2.0, 2.0),
+        hsv2rgb(vec3<f32>(fract(t * 0.12 + 0.33), 0.85, 1.0)),
+        9.0
+    );
+    
+    // Rainbow light 3 - third rainbow with different speed (time-based)
+    lights[4] = Light(
+        vec3<f32>(3.0 * sin(t * 0.04), 6.0, -4.0),
+        hsv2rgb(vec3<f32>(fract(t * 0.08 + 0.66), 0.8, 1.0)),
+        13.0
+    );
+    
+    // Warm orange light - very slow orbit
     lights[5] = Light(
+        vec3<f32>(4.0 * cos(t * 0.03), 3.0, 4.0 * sin(t * 0.03)),
+        vec3<f32>(1.0, 0.6, 0.2),
+        8.0
+    );
+    
+    // Distant bright fill light
+    lights[6] = Light(
         vec3<f32>(12.0, 12.0, 12.0),
         vec3<f32>(0.9, 0.9, 1.0),
-        6.0
+        7.0
     );
     
     return lights;
@@ -284,9 +299,9 @@ struct RayMarchResult {
 }
 
 fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>, max_dist: f32) -> RayMarchResult {
-    var depth = 0.001; // Start very close to surface
-    let max_steps = 1024; // Quadrupled for ultra-high quality
-    let surface_threshold = 0.00005; // Ultra-tight threshold for pixel-perfect edges
+    var depth = 0.0005; // Start extremely close to surface
+    let max_steps = 2048; // Doubled again for ultra-ultra-high quality
+    let surface_threshold = 0.00001; // Even tighter threshold for perfect edges
 
     for (var i = 0; i < max_steps; i = i + 1) {
         let current_pos = ray_origin + depth * ray_direction;
@@ -296,7 +311,7 @@ fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>, max_dist: f32) -> 
             return RayMarchResult(true, depth, scene_result.material_id);
         }
 
-        depth = depth + scene_result.distance * 0.7; // Very conservative stepping for maximum quality
+        depth = depth + scene_result.distance * 0.6; // Even more conservative stepping
 
         if (depth >= max_dist) {
             break;
@@ -307,7 +322,7 @@ fn ray_march(ray_origin: vec3<f32>, ray_direction: vec3<f32>, max_dist: f32) -> 
 }
 
 fn calculate_normal(p: vec3<f32>) -> vec3<f32> {
-    let epsilon = 0.0005; // Smaller epsilon for higher precision normals
+    let epsilon = 0.0001; // Even smaller epsilon for maximum precision normals
     let grad = vec3<f32>(
         scene_sdf(p + vec3<f32>(epsilon, 0.0, 0.0)) - scene_sdf(p - vec3<f32>(epsilon, 0.0, 0.0)),
         scene_sdf(p + vec3<f32>(0.0, epsilon, 0.0)) - scene_sdf(p - vec3<f32>(0.0, epsilon, 0.0)),
@@ -338,11 +353,7 @@ fn get_camera_matrix() -> mat3x3<f32> {
 // SHADING & BACKGROUND
 // ============================================================================
 
-fn hsv2rgb(c: vec3<f32>) -> vec3<f32> {
-    let rgb = clamp(abs(fract(c.x + vec3<f32>(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
-    return c.z * mix(vec3<f32>(1.0), rgb, c.y);
-}
-
+// Schlick's approximation for the Fresnel effect
 fn fresnel(cos_theta: f32, ior: f32) -> f32 {
     var r0 = (1.0 - ior) / (1.0 + ior);
     r0 = r0 * r0;
@@ -352,40 +363,49 @@ fn fresnel(cos_theta: f32, ior: f32) -> f32 {
 // Enhanced background with light-influenced coloring
 fn get_background_color(ray_dir: vec3<f32>) -> vec3<f32> {
     let rd = normalize(ray_dir);
-    var color = vec3<f32>(0.02, 0.03, 0.08); // Slightly brighter base
+    var color = vec3<f32>(0.05, 0.06, 0.12); // Much brighter base to eliminate black dots
     
     let lights = get_lights();
     
-    // Add light halos to background (unrolled loop for 6 lights)
+    // Add light halos to background (unrolled loop for 7 lights)
     let light_dir0 = normalize(lights[0].position);
     let light_influence0 = max(0.0, dot(rd, light_dir0));
-    let halo_intensity0 = pow(light_influence0, 15.0) * lights[0].intensity * 0.15;
+    let halo_intensity0 = pow(light_influence0, 12.0) * lights[0].intensity * 0.2;
     color += lights[0].color * halo_intensity0;
     
     let light_dir1 = normalize(lights[1].position);
     let light_influence1 = max(0.0, dot(rd, light_dir1));
-    let halo_intensity1 = pow(light_influence1, 15.0) * lights[1].intensity * 0.15;
+    let halo_intensity1 = pow(light_influence1, 12.0) * lights[1].intensity * 0.2;
     color += lights[1].color * halo_intensity1;
     
     let light_dir2 = normalize(lights[2].position);
     let light_influence2 = max(0.0, dot(rd, light_dir2));
-    let halo_intensity2 = pow(light_influence2, 15.0) * lights[2].intensity * 0.15;
+    let halo_intensity2 = pow(light_influence2, 12.0) * lights[2].intensity * 0.2;
     color += lights[2].color * halo_intensity2;
     
     let light_dir3 = normalize(lights[3].position);
     let light_influence3 = max(0.0, dot(rd, light_dir3));
-    let halo_intensity3 = pow(light_influence3, 15.0) * lights[3].intensity * 0.15;
+    let halo_intensity3 = pow(light_influence3, 12.0) * lights[3].intensity * 0.2;
     color += lights[3].color * halo_intensity3;
     
     let light_dir4 = normalize(lights[4].position);
     let light_influence4 = max(0.0, dot(rd, light_dir4));
-    let halo_intensity4 = pow(light_influence4, 15.0) * lights[4].intensity * 0.15;
+    let halo_intensity4 = pow(light_influence4, 12.0) * lights[4].intensity * 0.2;
     color += lights[4].color * halo_intensity4;
     
     let light_dir5 = normalize(lights[5].position);
     let light_influence5 = max(0.0, dot(rd, light_dir5));
-    let halo_intensity5 = pow(light_influence5, 15.0) * lights[5].intensity * 0.15;
+    let halo_intensity5 = pow(light_influence5, 12.0) * lights[5].intensity * 0.2;
     color += lights[5].color * halo_intensity5;
+    
+    let light_dir6 = normalize(lights[6].position);
+    let light_influence6 = max(0.0, dot(rd, light_dir6));
+    let halo_intensity6 = pow(light_influence6, 12.0) * lights[6].intensity * 0.2;
+    color += lights[6].color * halo_intensity6;
+    
+    // Add omnidirectional ambient glow to fill in dark areas
+    let ambient_intensity = 0.15;
+    color += vec3<f32>(ambient_intensity, ambient_intensity * 1.1, ambient_intensity * 1.3);
     
     // Original animated shapes - much slower
     let shape1_dir = normalize(vec3<f32>(-0.8, 0.4, 0.5));
@@ -396,17 +416,17 @@ fn get_background_color(ray_dir: vec3<f32>) -> vec3<f32> {
     let d2 = distance(rd, shape2_dir);
     let d3 = distance(rd, shape3_dir);
 
-    let intensity1 = pow(1.0 - smoothstep(0.0, 1.5, d1), 10.0);
+    let intensity1 = pow(1.0 - smoothstep(0.0, 1.5, d1), 8.0);
     let hue1 = fract(rd.y + global.time * 0.02);
-    color += hsv2rgb(vec3<f32>(hue1, 0.8, intensity1)) * 0.3;
+    color += hsv2rgb(vec3<f32>(hue1, 0.8, intensity1)) * 0.4;
 
-    let intensity2 = pow(1.0 - smoothstep(0.0, 1.5, d2), 15.0);
+    let intensity2 = pow(1.0 - smoothstep(0.0, 1.5, d2), 12.0);
     let hue2 = fract(rd.x + global.time * 0.015);
-    color += hsv2rgb(vec3<f32>(hue2, 0.7, intensity2)) * 0.3;
+    color += hsv2rgb(vec3<f32>(hue2, 0.7, intensity2)) * 0.4;
 
-    let intensity3 = pow(1.0 - smoothstep(0.0, 1.5, d3), 20.0);
+    let intensity3 = pow(1.0 - smoothstep(0.0, 1.5, d3), 16.0);
     let hue3 = fract(rd.z - global.time * 0.025);
-    color += hsv2rgb(vec3<f32>(hue3, 0.9, intensity3)) * 0.3;
+    color += hsv2rgb(vec3<f32>(hue3, 0.9, intensity3)) * 0.4;
 
     return color;
 }
@@ -470,6 +490,15 @@ fn calculate_direct_lighting(pos: vec3<f32>, normal: vec3<f32>, view_dir: vec3<f
     let ndotl5 = max(0.0, dot(normal, light_dir5));
     total_light += lights[5].color * attenuation5 * ndotl5 * shadow_factor5;
     
+    // Light 6
+    let light_dir6 = normalize(lights[6].position - pos);
+    let distance_to_light6 = length(lights[6].position - pos);
+    let attenuation6 = lights[6].intensity / (1.0 + 0.05 * distance_to_light6 + 0.005 * distance_to_light6 * distance_to_light6);
+    let shadow_ray6 = ray_march(pos + normal * 0.005, light_dir6, distance_to_light6);
+    let shadow_factor6 = select(1.0, 0.2, shadow_ray6.hit);
+    let ndotl6 = max(0.0, dot(normal, light_dir6));
+    total_light += lights[6].color * attenuation6 * ndotl6 * shadow_factor6;
+    
     return total_light;
 }
 
@@ -490,13 +519,13 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let ray_dir = normalize(camera_matrix * local_ray_dir);
     let ray_origin = camera.position;
 
-    // Multi-bounce ray tracing with up to 8 bounces for ultra-high quality
+    // Multi-bounce ray tracing for incredible glass quality
     var current_ray_origin = ray_origin;
     var current_ray_dir = ray_dir;
     var accumulated_color = vec3<f32>(0.0);
     var accumulated_attenuation = vec3<f32>(1.0);
     
-    for (var bounce = 0; bounce < 8; bounce = bounce + 1) {
+    for (var bounce = 0; bounce < 15; bounce = bounce + 1) {
         let hit = ray_march(current_ray_origin, current_ray_dir, 50.0);
         
         if (!hit.hit) {
@@ -512,43 +541,47 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         let view_dir = -current_ray_dir;
         let cos_theta_in = max(0.0, dot(view_dir, normal));
         
-        // Add direct lighting contribution (increased for brightness)
+        // Minimal direct lighting to avoid mat look
         let direct_light = calculate_direct_lighting(hit_pos, normal, view_dir, material);
-        accumulated_color += accumulated_attenuation * direct_light * 0.12;
+        accumulated_color += accumulated_attenuation * direct_light * 0.01;
         
         // Calculate reflection and refraction
         let reflect_dir = reflect(current_ray_dir, normal);
         let refract_dir = refract(current_ray_dir, normal, IOR_AIR / material.ior);
         
-        // Apply material absorption
-        accumulated_attenuation *= exp(-material.absorption * hit.depth);
+        // Apply minimal material absorption for clear glass
+        let absorption_factor = exp(-material.absorption * hit.depth * 0.5);
+        accumulated_attenuation *= absorption_factor;
         
         if (length(refract_dir) < 0.1) {
             // Total internal reflection
-            current_ray_origin = hit_pos + normal * 0.01;
+            current_ray_origin = hit_pos + normal * 0.0005;
             current_ray_dir = reflect_dir;
         } else {
             // Mix reflection and refraction based on Fresnel
             let fresnel_factor = fresnel(cos_theta_in, material.ior);
             
-            if (bounce == 7 || fract(sin(dot(uv, vec2<f32>(12.9898, 78.233))) * 43758.5453) < fresnel_factor) {
+            // Use probabilistic path selection for better quality
+            let rand_val = fract(sin(dot(uv + vec2<f32>(f32(bounce)), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+            
+            if (rand_val < fresnel_factor) {
                 // Take reflection path
-                current_ray_origin = hit_pos + normal * 0.01;
+                current_ray_origin = hit_pos + normal * 0.0005;
                 current_ray_dir = reflect_dir;
                 accumulated_attenuation *= fresnel_factor;
             } else {
                 // Take refraction path - trace through the object
-                let inside_origin = hit_pos - normal * 0.01;
-                var inside_dist = 0.02;
+                let inside_origin = hit_pos - normal * 0.0005;
+                var inside_dist = 0.005;
                 
-                // Find exit point with higher precision
-                for (var i = 0; i < 64; i = i + 1) {
+                // Find exit point with maximum precision
+                for (var i = 0; i < 128; i = i + 1) {
                     let inside_pos = inside_origin + refract_dir * inside_dist;
                     let dist_to_surface = -scene_sdf(inside_pos);
-                    if (dist_to_surface < 0.0005) {
+                    if (dist_to_surface < 0.00005) {
                         break;
                     }
-                    inside_dist += dist_to_surface * 0.8;
+                    inside_dist += dist_to_surface * 0.85;
                 }
                 
                 let exit_pos = inside_origin + refract_dir * inside_dist;
@@ -557,24 +590,31 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                 
                 if (length(exit_refract) < 0.1) {
                     // Handle TIR at exit
-                    current_ray_origin = exit_pos - exit_normal * 0.01;
+                    current_ray_origin = exit_pos - exit_normal * 0.0005;
                     current_ray_dir = reflect(refract_dir, exit_normal);
                 } else {
-                    current_ray_origin = exit_pos - exit_normal * 0.01;
+                    current_ray_origin = exit_pos - exit_normal * 0.0005;
                     current_ray_dir = exit_refract;
                 }
                 
                 accumulated_attenuation *= (1.0 - fresnel_factor);
-                accumulated_attenuation *= exp(-material.absorption * inside_dist);
+                // Apply minimal absorption inside glass
+                let inside_absorption = exp(-material.absorption * inside_dist * 0.3);
+                accumulated_attenuation *= inside_absorption;
             }
         }
         
-        // Prevent infinite bouncing with less energy loss for brighter results
-        accumulated_attenuation *= 0.95;
-        if (length(accumulated_attenuation) < 0.005) {
+        // Preserve maximum energy and add minimum brightness floor
+        accumulated_attenuation *= 0.995;
+        if (length(accumulated_attenuation) < 0.01) {
+            // Add minimum ambient when energy gets too low
+            accumulated_color += vec3<f32>(0.02, 0.025, 0.04);
             break;
         }
     }
+
+    // Ensure no pixel is completely black - add final ambient floor
+    accumulated_color = max(accumulated_color, vec3<f32>(0.01, 0.012, 0.02));
 
     return vec4<f32>(accumulated_color, 1.0);
 }
